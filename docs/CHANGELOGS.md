@@ -10,6 +10,12 @@
 
 ---
 
+## [未发布]
+
+- **AI 导演支持复用酒馆主 API 与已保存 API 预设（Connection Profile）**：设置抽屉「AI 导演」新增「API 连接配置」，可选「酒馆API配置」（下拉列出酒馆主API 与酒馆中已保存的 API 预设）或「自定义」。导演请求改由酒馆服务端 `/api/backends/chat-completions/generate` 代发：密钥不离开酒馆、不受浏览器跨域限制（本地 / Docker 地址的 API 预设同样可用），并保留酒馆当前 API 源、模型、反向代理与托管自定义连接鉴权（`custom_auth` / `custom-connection` 快照）及「Additional Parameters」。
+- 预设列表右侧刷新图标可同步最新预设；重新打开设置或切回 AI 导演页也会自动刷新。连接状态以红绿灯显示：配置正常只亮绿灯，异常时显示红灯与具体原因（非激活连接绑定代理预设、托管鉴权附加请求头违规、缺模型等均在解析期拦截）。
+- 复用酒馆代发时无 token 用量统计、部分 API 源会忽略思考深度设置，且酒馆「附加参数」会覆盖导演请求参数，以上限制已在诊断面板「传输通道」行注明。
+
 ## [v0.1.7] - 2026-12-16
 
 - **AI 导演接入 HTTP SSE 流式输出（修复 Cloudflare / 反代 ~120 秒断连截断）**：导演请求现默认启用 `stream: true` 与 `stream_options.include_usage`（不兼容 `stream_options` 的老旧反代自动降级重试，并兼容非流式 JSON 与非标 `content-type` SSE 回退），叠加 480s 总超时与 180s 空闲超时，显著降低 PG4H / Gemini 思考模型在长思考期间触发上游网关超时截断的概率。

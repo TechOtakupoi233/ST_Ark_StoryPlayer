@@ -1,12 +1,12 @@
 # 总任务看板（TASK_BOARD）
 
-> 更新时间：2026-12-08 · 单写者：Windows 主线（WSL2 旁路状态详见本地 `reference/agent_bridge/sidecar_status.md`，历史发布里程碑已收拢至 `docs/CHANGELOGS.md`）。
+> 更新时间：2026-12-21 · 单写者：Windows 主线（WSL2 旁路状态详见本地 `reference/agent_bridge/sidecar_status.md`，历史发布里程碑已收拢至 `docs/CHANGELOGS.md`）。
 
 ## 1. 当前双线基线总览
 
 | 轨道 / 资产域 | 最新真源指标 | 状态 |
 | --- | --- | --- |
-| **主线代码与单测** | `pnpm check` 0 错 0 警、`57` 文件 / `672` 单测全绿、`pnpm build` verify ok（`index.js=850KB`、`th-json=3238KB`、`version.json=ok`） | 就绪 |
+| **主线代码与单测** | `pnpm check` 0 错 0 警（2 条既有 info）、`60` 文件 / `738` 单测全绿、`pnpm build` verify ok（`index.js=932KB`、`th-json=3328KB`、`version.json=ok`） | 就绪 |
 | **CI / 发布 / 原地自更新** | `.github/workflows/ci.yml` + `release.yml`（orphan `release` 分支 + GitHub Release）、`scripts/release-bump.mjs`、`src/adapters/self-updater.ts`（双端一键原地更新 + SHA-256 校验） | 就绪（当前版本保持 `0.1.0`） |
 | **角色目录 (`character_catalog.json`)** | `1,866` 立绘包 / `1,472` 实体、`38` 异格组、`nameSources.none=0`、`ambiguous=0` | 完成 |
 | **微表情差分 (`face_emotions.json`)** | `1,096` 包 / `1,311` 组 / `12,244` 条（本地非 CG + 58 线上新包 100% 覆盖；同包多组 4D 194/194 包 468/468 组 100%；`bodyNote` 扶正为主体态字段；同包多组严格隔离并自动派生真实标签 `@gN`） | 完成 |
@@ -30,6 +30,7 @@
 
 | 日期 | 轨道 | 摘要与证据 |
 | --- | --- | --- |
+| 2026-12-21 | 主线 | AI 导演新增「复用酒馆 API 配置」：可选主 API 或已保存连接配置（OpenAI 兼容源），经酒馆 `/api/backends/chat-completions/generate` 代发，支持宿主 fetch + 相对路径、托管 `custom_auth` / `custom-connection` 快照、`additional_parameters`、代理预校验前移与红绿灯状态/刷新；契约调研落 `docs/research/st_api_preset_contract.md`；`pnpm check` 0 错 0 警、`60` 文件 / `738` 单测全绿、`pnpm build` verify ok |
 | 2026-12-08 | 主线 | 落地 CI/Release 流水线（`ci.yml` / `release.yml`）、`release-bump.mjs`、`dist/version.json`、双端多源检查更新与一键原地安装刷新（`src/adapters/self-updater.ts`）；完成 `docs/architecture/ARCHITECTURE.md`、`docs/CHANGELOGS.md`、`README.md`、`AGENTS.md` 全量刷新与旧蓝图归档；合流旁路 `9f89a3b`，`pnpm check` / `672` 单测 / `pnpm build` 全绿 |
 | 2026-12-08 | 旁路 | `9f89a3b`：全量 529 个通用 NPC 完成 PRTS 36+4 泰拉种族视觉+剧情交叉重审，人工移出 4 名漏网具名角色（斑弥罗、老船夫、惊蛰、苇草），与 `character_catalog` 精确对平 |
 | 2026-12-08 | 主线 | `bf86e96`：依据 PRTS Wiki《泰拉大典》真源冻结 36+4 泰拉种族词表（`docs/DATA_SCHEMAS.md` §16），实装 `search_generic_npcs` 种族硬过滤防穿帮与提示词软硬指引 |

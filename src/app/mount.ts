@@ -44,6 +44,13 @@ import {
   reloadHostPage,
 } from '../adapters/self-updater';
 import {
+  createStApiBridgeFetch,
+  resolveStApiPreset,
+  ST_BRIDGE_API_BASE,
+  ST_BRIDGE_API_KEY,
+  ST_MAIN_API_PRESET_ID,
+} from '../adapters/st-api-preset';
+import {
   type ArkExtensionSettings,
   attachStLatestFloorButton,
   findLatestAiFloorId,
@@ -1285,8 +1292,8 @@ export function createStExtensionRuntime(
             },
           ];
 
-    const director =
-      lastDirectorMetrics !== null
+    const director = [
+      ...(lastDirectorMetrics !== null
         ? [
             {
               label: '最近楼层',
@@ -1308,7 +1315,17 @@ export function createStExtensionRuntime(
                   : '缓存直出 (0 tok)',
             },
           ]
-        : [{ label: '触发模式', value: `${settings.triggerMode} · 尚未执行导演` }];
+        : [{ label: '触发模式', value: `${settings.triggerMode} · 尚未执行导演` }]),
+      ...(settings.apiSource === 'st'
+        ? [
+            {
+              label: '传输通道',
+              value:
+                '经酒馆代发，无 token 用量统计；部分 API 源会忽略思考深度（reasoning_effort）；酒馆「附加参数」若配置会覆盖导演请求参数',
+            },
+          ]
+        : []),
+    ];
 
     const entries = logger.getEntries();
     const logs = entries.map((item) => ({
@@ -1850,10 +1867,24 @@ export function createStExtensionRuntime(
             0,
             cached.lastBeatIndex ?? sidecarFloor?.lastBeatIndex ?? 0,
           );
+          let cachedModel = settings.model;
+          if (settings.apiSource === 'st') {
+            const cachedPreset = resolveStApiPreset(
+              win,
+              settings.stApiPresetId || ST_MAIN_API_PRESET_ID,
+            );
+            if (
+              cachedPreset.available &&
+              cachedPreset.bridgeSupported &&
+              cachedPreset.issue === null
+            ) {
+              cachedModel = cachedPreset.model;
+            }
+          }
           lastDirectorMetrics = {
             mesId: floor.mesId,
             mode: cached.mode,
-            model: settings.model,
+            model: cachedModel,
             fromCache: true,
             latencyMs: Date.now() - startedAt,
             promptTokens: 0,
@@ -1907,12 +1938,34 @@ export function createStExtensionRuntime(
           };
         }
 
+        // 酒馆 API 预设：在状态条、日志与后续 IO 之前解析生效配置，异常直接 fail-fast
+        let directorSettings: ArkExtensionSettings = settings;
+        let directorFetchImpl = options.fetchImpl;
+        if (settings.apiSource === 'st') {
+          const selectedPresetId = settings.stApiPresetId || ST_MAIN_API_PRESET_ID;
+          const stPreset = resolveStApiPreset(win, selectedPresetId);
+          if (!stPreset.available || !stPreset.bridgeSupported || stPreset.issue !== null) {
+            throw new Error(stPreset.issue ?? '所选酒馆 API 预设不可用');
+          }
+          directorSettings = {
+            ...settings,
+            apiBase: ST_BRIDGE_API_BASE,
+            model: stPreset.model,
+            apiKey: ST_BRIDGE_API_KEY,
+          };
+          directorFetchImpl = createStApiBridgeFetch({
+            win,
+            presetId: selectedPresetId,
+            ...(options.fetchImpl === undefined ? {} : { fallbackFetch: options.fetchImpl }),
+          });
+        }
+
         if (stillOwnsStage()) {
           if (activeMesId !== null && activeMesId !== floor.mesId) {
             controller.renderer.getAudio().stopSfx(undefined, 0);
           }
           showStatus(
-            `正在调度 AI 导演（#${floor.mesId} · ${settings.indexMode} · ${settings.model}）…`,
+            `正在调度 AI 导演（#${floor.mesId} · ${directorSettings.indexMode} · ${directorSettings.model}）…`,
             false,
           );
         }
@@ -1920,8 +1973,8 @@ export function createStExtensionRuntime(
           mesId: floor.mesId,
           swipeId: floor.swipeId,
           chars: floor.text.length,
-          mode: settings.indexMode,
-          model: settings.model,
+          mode: directorSettings.indexMode,
+          model: directorSettings.model,
           forceRedirect,
           source,
         });
@@ -1985,7 +2038,7 @@ export function createStExtensionRuntime(
         const result: BrowserDirectorRunResult = await runBrowserDirectorFloor({
           prose: floor.text,
           catalogs,
-          settings,
+          settings: directorSettings,
           previousStage,
           recentAssets,
           directorScratchpad: prevScratchpad,
@@ -2000,7 +2053,7 @@ export function createStExtensionRuntime(
           ...(worldbookContext ? { worldbookContext } : {}),
           ...(userPersona.length > 0 ? { userPersona } : {}),
           logger,
-          ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+          ...(directorFetchImpl === undefined ? {} : { fetchImpl: directorFetchImpl }),
           onStageProgress: (ev) => {
             if (!stillOwnsStage()) return;
             if (!streamLoaded) {

@@ -35,11 +35,16 @@ export interface StContext {
   eventSource: StEventSource | null;
   eventTypes: Record<string, string>;
   extensionSettings: Record<string, unknown>;
+  /** SillyTavern 当前主 API：`openai`（聊天补全）或 `textgenerationwebui` 等。 */
+  mainApi?: string;
+  /** SillyTavern Chat Completion 设置（`oai_settings`）：API 源、自定义地址、模型反代等。 */
+  chatCompletionSettings?: Record<string, unknown>;
   powerUserSettings?: Readonly<Record<string, unknown>>;
   saveSettings?: () => unknown;
   saveSettingsDebounced?: () => void;
   getRequestHeaders?: () => Record<string, string>;
   getCurrentChatId?: () => string | undefined;
+  substituteParams?: (content: string) => string;
 }
 
 export interface StToastrLite {

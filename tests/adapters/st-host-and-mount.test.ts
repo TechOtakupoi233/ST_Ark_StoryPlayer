@@ -1091,9 +1091,17 @@ describe('createStExtensionRuntime 全屏挂载、并发锁、三 Tab 诊断与�
     const extTab = rt.root.querySelector<HTMLButtonElement>('[data-ark-set-tab="director"]');
     extTab?.click();
 
-    const noteEl = rt.root.querySelector<HTMLElement>('.ark-sp-set-note');
-    expect(noteEl?.textContent).toContain('DeepSeek');
-    expect(noteEl?.textContent).toContain('反代');
+    const notes = Array.from(rt.root.querySelectorAll<HTMLElement>('.ark-sp-set-note'));
+    const billingNote = notes.find((el) => el.textContent?.includes('DeepSeek'));
+    expect(billingNote?.textContent).toContain('反代');
+
+    const apiSourceButtons = Array.from(
+      rt.root.querySelectorAll<HTMLButtonElement>('.ark-sp-set-btns button'),
+    ).map((btn) => btn.textContent ?? '');
+    expect(apiSourceButtons).toContain('酒馆API配置');
+    expect(apiSourceButtons).toContain('自定义');
+    expect(apiSourceButtons).not.toContain('播放器独立配置');
+    expect(apiSourceButtons).not.toContain('复用酒馆 API 预设');
 
     const turnsInput = rt.root.querySelector<HTMLInputElement>(
       'input[data-ark-setting="maxAgentTurns"]',
@@ -1822,6 +1830,268 @@ describe('createStExtensionRuntime 全屏挂载、并发锁、三 Tab 诊断与�
     const styleCss = readFileSync(resolve(process.cwd(), 'src/ui/style.css'), 'utf8');
     expect(styleCss).toMatch(/\.ark-sp-end-btn\[hidden\]\s*\{\s*display:\s*none/u);
 
+    rt.dispose();
+  });
+
+  it('导演 API 连接配置：刷新图标与重新打开设置都会同步预设列表，正常时只亮绿灯不显示文本', async () => {
+    const extensionSettings: Record<string, unknown> = {
+      connectionManager: {
+        profiles: [
+          {
+            id: 'profile-a',
+            name: '预设A',
+            mode: 'cc',
+            api: 'custom',
+            'api-url': 'https://example.com/v1',
+            model: 'model-a',
+          },
+        ],
+      },
+      [ST_EXTENSION_SETTINGS_KEY]: {
+        apiSource: 'st',
+        stApiPresetId: 'main',
+        settingsVersion: 2,
+      },
+    };
+    window.SillyTavern = {
+      getCurrentChatId: () => 'director-api-ui-chat',
+      getContext: () => ({
+        characters: [],
+        characterId: 0,
+        name1: '博士',
+        name2: '阿米娅',
+        chatId: 'director-api-ui-chat',
+        chat: [{ name: '阿米娅', is_user: false, mes: '第一楼正文。' }],
+        eventSource: { on: () => undefined, removeListener: () => undefined },
+        eventTypes: {},
+        mainApi: 'openai',
+        chatCompletionSettings: {
+          chat_completion_source: 'custom',
+          custom_url: 'https://api.example.com/v1',
+          custom_model: 'example-model',
+        },
+        extensionSettings,
+        saveSettingsDebounced: () => undefined,
+      }),
+    } as unknown as typeof window.SillyTavern;
+
+    const rt = createStExtensionRuntime({
+      doc: document,
+      win: window,
+      reinstall: true,
+    });
+    rt.open();
+    rt.openSettings('director');
+
+    const apiSourceButtons = Array.from(
+      rt.root.querySelectorAll<HTMLButtonElement>('.ark-sp-set-btns button'),
+    ).map((btn) => btn.textContent ?? '');
+    expect(apiSourceButtons).toContain('酒馆API配置');
+    expect(apiSourceButtons).toContain('自定义');
+
+    const readPresetOptions = (): Array<string | null> =>
+      Array.from(
+        rt.root.querySelectorAll<HTMLOptionElement>(
+          'select[data-ark-setting="stApiPresetId"] option',
+        ),
+      ).map((option) => option.textContent);
+    expect(readPresetOptions()).toEqual(['酒馆主API', '预设A']);
+
+    const status = rt.root.querySelector<HTMLElement>('[data-ark-st-preset-status="ready"]');
+    expect(status?.querySelector('.ark-sp-st-preset-issue')).toBeNull();
+
+    const profiles = (
+      extensionSettings.connectionManager as { profiles: Array<Record<string, unknown>> }
+    ).profiles;
+    profiles.push({
+      id: 'profile-b',
+      name: '预设B',
+      mode: 'cc',
+      api: 'deepseek',
+      model: 'deepseek-chat',
+    });
+    rt.root.querySelector<HTMLButtonElement>('.ark-sp-st-preset-refresh')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readPresetOptions()).toEqual(['酒馆主API', '预设A', '预设B']);
+
+    // 关闭后酒馆新增预设，重新打开设置无需手动刷新即可看到最新列表
+    rt.close();
+    profiles.push({
+      id: 'profile-c',
+      name: '预设C',
+      mode: 'cc',
+      api: 'openai',
+      model: 'gpt-4.1',
+    });
+    rt.openSettings('director');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readPresetOptions()).toEqual(['酒馆主API', '预设A', '预设B', '预设C']);
+
+    rt.dispose();
+  });
+
+  it('apiSource=st 端到端：导演请求经酒馆 generate 代发、跳过占位 Key 校验并用有效模型记录状态与日志', async () => {
+    document.body.innerHTML = `
+      <div id="chat">
+        <div class="mes" mesid="1" is_user="false">
+          <div class="mes_block"><div class="mes_text">楼层一正文</div></div>
+        </div>
+      </div>
+    `;
+    const extensionSettings: Record<string, unknown> = {
+      [ST_EXTENSION_SETTINGS_KEY]: {
+        apiSource: 'st',
+        stApiPresetId: 'main',
+        apiBase: 'https://api.example.com/v1',
+        model: 'custom-model',
+        apiKey: '',
+        indexMode: 'full',
+        prtsOnlineAssets: false,
+        triggerMode: 'manual',
+        showBootToast: false,
+      },
+    };
+    window.SillyTavern = {
+      getCurrentChatId: () => 'chat-st-preset-e2e',
+      getContext: () => ({
+        characters: [],
+        characterId: 0,
+        name1: '博士',
+        name2: '阿米娅',
+        chatId: 'chat-st-preset-e2e',
+        chat: [{ name: '阿米娅', is_user: false, mes: '楼层一正文', swipe_id: 0 }],
+        eventSource: null,
+        eventTypes: {},
+        mainApi: 'openai',
+        chatCompletionSettings: {
+          chat_completion_source: 'custom',
+          custom_url: 'https://api.example.com/v1',
+          custom_model: 'preset-model',
+        },
+        getRequestHeaders: () => ({ 'X-CSRF-Token': 'csrf-token' }),
+        extensionSettings,
+      }),
+    };
+
+    let bridgeRequests = 0;
+    let unexpectedDirectRequests = 0;
+    let statusDuringRequest = '';
+    const captured: {
+      current: {
+        url: string;
+        body: Record<string, unknown>;
+        headers: Record<string, string>;
+      } | null;
+    } = { current: null };
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('runtime-catalogs.json')) {
+        return new Response(JSON.stringify(SAMPLE_RUNTIME_PKG), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (
+        url.endsWith('face_emotions.json') ||
+        url.endsWith('background_semantics.json') ||
+        url.endsWith('bgm_semantics.json') ||
+        url.endsWith('generic_npc_semantics.json') ||
+        url.endsWith('sfx_semantics.json') ||
+        url.endsWith('worldbook_portrait_map.json')
+      ) {
+        return new Response('not found', { status: 404 });
+      }
+      if (url.includes('/api/backends/chat-completions/generate')) {
+        bridgeRequests += 1;
+        statusDuringRequest = document.querySelector('.ark-sp-status-text')?.textContent ?? '';
+        const headers = new Headers(init?.headers);
+        captured.current = {
+          url,
+          body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+          headers: Object.fromEntries(headers.entries()),
+        };
+        const jsonl = JSON.stringify({
+          slice: 1,
+          op: 'stage.set',
+          payload: {
+            background: 'bg_rhodesroom',
+            speaker: '阿米娅',
+            text: '来自酒馆预设的台词。',
+          },
+        });
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { role: 'assistant', content: jsonl } }],
+            usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      unexpectedDirectRequests += 1;
+      return new Response('unexpected request', { status: 500 });
+    };
+
+    const statusTexts: string[] = [];
+    const statusObserver = new MutationObserver(() => {
+      const text = document.querySelector('.ark-sp-status-text')?.textContent ?? '';
+      if (text.length > 0) statusTexts.push(text);
+    });
+    statusObserver.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+
+    const rt = createStExtensionRuntime({
+      doc: document,
+      win: window,
+      version: '0.2.0',
+      baseUrl: 'https://ext.test/',
+      fetchImpl: mockFetch,
+      cache: createFloorDirectorCache({ indexedDB: null }),
+      instant: true,
+      reinstall: true,
+    });
+
+    const result = await rt.playFloor(1, { openStage: true });
+    await Promise.resolve();
+    statusObserver.disconnect();
+    expect(result.fromCache).toBe(false);
+    expect(bridgeRequests).toBe(1);
+    expect(unexpectedDirectRequests).toBe(0);
+    const request = captured.current;
+    expect(request).not.toBeNull();
+    if (request === null) throw new Error('未捕获到酒馆代发请求');
+    expect(request.url.endsWith('/api/backends/chat-completions/generate')).toBe(true);
+    expect(request.body.chat_completion_source).toBe('custom');
+    expect(request.body.custom_url).toBe('https://api.example.com/v1');
+    expect(request.body.model).toBe('preset-model');
+    expect(request.body.apiKey).toBeUndefined();
+    expect(Object.keys(request.headers).some((key) => key.toLowerCase() === 'authorization')).toBe(
+      false,
+    );
+    expect(request.headers['X-CSRF-Token']).toBe('csrf-token');
+
+    expect(statusDuringRequest).toContain('preset-model');
+    expect(
+      statusTexts.some(
+        (text) =>
+          text.includes('正在调度 AI 导演') && text.includes('#1') && text.includes('preset-model'),
+      ),
+    ).toBe(true);
+    expect(statusTexts.some((text) => text.includes('custom-model'))).toBe(false);
+
+    const logs = rt.getLogs();
+    const startLog = logs.find((entry) => entry.message === '开始调用 AI 导演');
+    expect(startLog?.meta?.model).toBe('preset-model');
+    expect(logs.some((entry) => entry.message.includes('代发导演请求'))).toBe(false);
+
+    const snapshot = await rt.getDiagnosticsSnapshot();
+    const modelRow = snapshot.director.find((row) => row.label === '模型与索引');
+    expect(modelRow?.value).toContain('preset-model');
+    const transportRow = snapshot.director.find((row) => row.label === '传输通道');
+    expect(transportRow?.value).toContain('经酒馆代发，无 token 用量统计');
+    expect(rt.controller.getSnapshot().text).toContain('来自酒馆预设的台词');
     rt.dispose();
   });
 });

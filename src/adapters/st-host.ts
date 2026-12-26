@@ -35,6 +35,8 @@ import { hashFloorText } from './director-cache';
 import type { RuntimeLogger } from './runtime-logger';
 
 export const ST_EXTENSION_SETTINGS_KEY = 'st_ark_story_player';
+/** 复用酒馆 API 预设时代表「主 API（酒馆当前生效设置）」的保留 ID（酒馆连接配置 ID 均为 UUID）。 */
+export const ST_MAIN_API_PRESET_ID = 'main';
 export const ST_LOCAL_SETTINGS_STORAGE_KEY = 'ark-sp:extension-settings:v1';
 export const ST_LOCAL_FILE_POINTERS_STORAGE_KEY = 'ark-sp:file-pointers:v1';
 export const MAX_EXTENSION_SETTINGS_BYTES = 8 * 1024;
@@ -125,7 +127,14 @@ export function deobfuscateApiKey(storedKey: string): string {
 
 export type DirectorTriggerMode = 'manual' | 'auto_prefetch' | 'auto_play';
 
+/** 导演请求的 API 配置来源：`custom` 使用播放器独立 Base/Model/Key；`st` 复用酒馆当前聊天补全 API 预设。 */
+export type ArkDirectorApiSource = 'custom' | 'st';
+
 export interface ArkExtensionSettings {
+  /** API 配置来源：默认 `custom` 独立配置；`st` 由酒馆服务端代为转发到酒馆 API 预设。 */
+  readonly apiSource: ArkDirectorApiSource;
+  /** 复用酒馆时选中的 API 预设 ID：`main` 表示主 API，其余为酒馆连接配置（Connection Profile）的 id。 */
+  readonly stApiPresetId: string;
   readonly apiBase: string;
   readonly model: string;
   readonly apiKey: string;
@@ -157,6 +166,8 @@ export interface ArkExtensionSettings {
 }
 
 export const DEFAULT_ARK_EXTENSION_SETTINGS: ArkExtensionSettings = {
+  apiSource: 'custom',
+  stApiPresetId: ST_MAIN_API_PRESET_ID,
   apiBase: 'https://api.deepseek.com',
   model: 'deepseek-flash',
   apiKey: '',
@@ -310,6 +321,11 @@ export function normalizeExtensionSettings(raw: unknown): ArkExtensionSettings {
     return { ...DEFAULT_ARK_EXTENSION_SETTINGS };
   }
   const obj = raw as Record<string, unknown>;
+  const apiSource: ArkDirectorApiSource = obj.apiSource === 'st' ? 'st' : 'custom';
+  const stApiPresetId =
+    typeof obj.stApiPresetId === 'string' && obj.stApiPresetId.trim().length > 0
+      ? obj.stApiPresetId.trim()
+      : ST_MAIN_API_PRESET_ID;
   const apiBase =
     typeof obj.apiBase === 'string' && obj.apiBase.trim().length > 0
       ? obj.apiBase.trim()
@@ -383,6 +399,8 @@ export function normalizeExtensionSettings(raw: unknown): ArkExtensionSettings {
     typeof obj.debugLogs === 'boolean' ? obj.debugLogs : DEFAULT_ARK_EXTENSION_SETTINGS.debugLogs;
 
   return {
+    apiSource,
+    stApiPresetId,
     apiBase,
     model,
     apiKey,

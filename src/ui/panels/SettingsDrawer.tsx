@@ -51,6 +51,7 @@ export interface SettingsDrawerHandle {
   readonly store: SettingsStore;
   openTab(tab: SettingsTabId | LegacySettingsTabId | string): void;
   refreshDiagnostics(): void;
+  refreshDirectorPresets(): void;
   unmount(): void;
 }
 
@@ -166,6 +167,7 @@ function SettingsDrawerRoot({
             <DirectorTab
               hidden={activeTab !== 'director'}
               store={store}
+              win={callbacks.doc.defaultView}
               onEmitExtSettings={onEmitExtSettings}
             />
             <DataTab
@@ -262,6 +264,9 @@ export function mountSettingsDrawer(
       }
     },
     refreshDiagnostics,
+    refreshDirectorPresets() {
+      store.refreshPresetList();
+    },
     unmount() {
       if (!mounted) return;
       mounted = false;

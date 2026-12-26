@@ -60,6 +60,10 @@ export interface SkinDecisionState {
 }
 
 export interface SkinExtensionSettings {
+  /** API 配置来源：`custom` 独立填写 Base/Model/Key；`st` 复用酒馆当前聊天补全 API 预设。 */
+  readonly apiSource?: 'custom' | 'st';
+  /** 复用酒馆 API 预设时选中的预设 ID：`main` 为主 API，其余为酒馆连接配置 id。 */
+  readonly stApiPresetId?: string;
   readonly apiBase: string;
   readonly model: string;
   readonly apiKey: string;
@@ -1749,6 +1753,7 @@ export function createAvgSkin(options: AvgSkinOptions): AvgSkin {
       scrollActiveLogToTargetTop();
     } else if (mode === 'settings') {
       settingsDrawer.refreshDiagnostics();
+      settingsDrawer.refreshDirectorPresets();
     }
   }
 

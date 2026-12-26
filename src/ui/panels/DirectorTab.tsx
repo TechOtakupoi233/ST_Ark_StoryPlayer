@@ -1,3 +1,9 @@
+import {
+  listStApiPresetOptions,
+  resolveStApiPreset,
+  ST_MAIN_API_PRESET_ID,
+  type StApiPresetInfo,
+} from '../../adapters/st-api-preset';
 import type { SkinExtensionSettings } from '../skin/skin';
 import { ChoiceRow, TextFieldRow } from './controls';
 import type { SettingsStore } from './settings-store';
@@ -5,17 +11,51 @@ import type { SettingsStore } from './settings-store';
 export interface DirectorTabProps {
   readonly hidden: boolean;
   readonly store: SettingsStore;
+  readonly win?: Window | null;
   readonly onEmitExtSettings: (patch: Partial<SkinExtensionSettings>) => void;
 }
 
 const BILLING_HINT =
   'DeepSeek 官方等按 Token 计费 API 推荐「d0 零字典两阶段」（短楼单阶段直出、长楼自动先探索再清历史写稿，高命中 KV Cache）；按调用次数计额的反代可在下方高级调参中切换「全量直出 (full)」（默认 1 轮直出）。';
 
-export function DirectorTab({ hidden, store, onEmitExtSettings }: DirectorTabProps) {
+const REFRESH_ICON_PATH =
+  'M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z';
+
+function isStApiPresetReady(preset: StApiPresetInfo): boolean {
+  return preset.available && preset.bridgeSupported && preset.issue === null;
+}
+
+function StApiPresetLight({ ready }: { readonly ready: boolean }) {
+  return (
+    <span
+      className="ark-sp-st-preset-light"
+      role="img"
+      aria-label={ready ? '配置正常' : '配置异常'}
+      title={ready ? '配置正常' : '配置异常'}
+    />
+  );
+}
+
+export function DirectorTab({ hidden, store, win, onEmitExtSettings }: DirectorTabProps) {
+  // 订阅刷新信号：打开设置、切回 AI 导演 Tab 或点刷新图标都会重读酒馆预设列表与状态
+  const presetListRevision = store.presetListRevision.value;
+  void presetListRevision;
   const ext = store.extensionSettings.value;
   if (ext === null) {
     return null;
   }
+  const hostWin = win ?? undefined;
+  const apiSource: 'custom' | 'st' = ext.apiSource === 'st' ? 'st' : 'custom';
+  const presetOptions = apiSource === 'st' ? listStApiPresetOptions(hostWin) : [];
+  const selectedPresetId =
+    typeof ext.stApiPresetId === 'string' && ext.stApiPresetId.trim().length > 0
+      ? ext.stApiPresetId.trim()
+      : ST_MAIN_API_PRESET_ID;
+  const selectedOption = presetOptions.find((option) => option.id === selectedPresetId) ?? null;
+  const selectedPreset =
+    selectedOption?.info ??
+    (apiSource === 'st' ? resolveStApiPreset(hostWin, selectedPresetId) : null);
+  const presetReady = selectedPreset !== null && isStApiPresetReady(selectedPreset);
 
   return (
     <div
@@ -25,35 +65,104 @@ export function DirectorTab({ hidden, store, onEmitExtSettings }: DirectorTabPro
     >
       <div className="ark-sp-set-heading">AI 导演基础配置</div>
 
-      <TextFieldRow
-        title="API Base URL（直连或代理地址）"
-        fieldName="apiBase"
-        inputType="text"
-        placeholder="https://api.deepseek.com"
-        value={ext.apiBase}
-        onCommit={(apiBase) =>
-          onEmitExtSettings({ apiBase: apiBase || 'https://api.deepseek.com' })
-        }
+      <ChoiceRow<'custom' | 'st'>
+        title="API 连接配置"
+        items={[
+          { value: 'st', label: '酒馆API配置' },
+          { value: 'custom', label: '自定义' },
+        ]}
+        current={apiSource}
+        onPick={(nextApiSource) => onEmitExtSettings({ apiSource: nextApiSource })}
       />
 
-      <TextFieldRow
-        title="模型名称（Model）"
-        fieldName="model"
-        inputType="text"
-        placeholder="deepseek-flash"
-        value={ext.model}
-        onCommit={(model) => onEmitExtSettings({ model: model || 'deepseek-flash' })}
-      />
+      {apiSource === 'st' && selectedPreset !== null ? (
+        <div
+          className={`ark-sp-st-preset-status${presetReady ? ' ark-sp-st-preset-status--ok' : ' ark-sp-st-preset-status--warn'}`}
+          data-ark-st-preset-status={presetReady ? 'ready' : 'blocked'}
+        >
+          <div className="ark-sp-st-preset-row">
+            <select
+              id="ark-sp-setting-stApiPresetId"
+              className="ark-sp-st-preset-select"
+              data-ark-setting="stApiPresetId"
+              aria-label="酒馆 API 预设"
+              value={selectedPresetId}
+              onChange={(event) => {
+                event.stopPropagation();
+                onEmitExtSettings({ stApiPresetId: event.currentTarget.value });
+              }}
+            >
+              {presetOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+              {selectedOption === null ? (
+                <option value={selectedPresetId}>
+                  {selectedPreset.available ? '（预设已失效，请重新选择）' : '（未检测到酒馆）'}
+                </option>
+              ) : null}
+            </select>
+            <button
+              type="button"
+              className="ark-sp-st-preset-refresh"
+              title="刷新预设列表"
+              aria-label="刷新预设列表"
+              onClick={(event) => {
+                event.stopPropagation();
+                store.refreshPresetList();
+              }}
+            >
+              <svg
+                className="ark-sp-st-preset-refresh-icon"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d={REFRESH_ICON_PATH} fill="currentColor" />
+              </svg>
+            </button>
+            <StApiPresetLight ready={presetReady} />
+          </div>
+          {presetReady ? null : (
+            <div className="ark-sp-st-preset-issue">
+              {selectedPreset.issue ?? '所选酒馆 API 预设不可用，请重新选择。'}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <TextFieldRow
+            title="API Base URL（直连或代理地址）"
+            fieldName="apiBase"
+            inputType="text"
+            placeholder="https://api.deepseek.com"
+            value={ext.apiBase}
+            onCommit={(apiBase) =>
+              onEmitExtSettings({ apiBase: apiBase || 'https://api.deepseek.com' })
+            }
+          />
 
-      <TextFieldRow
-        title="API Key（写入全局设置时自动混淆存储）"
-        fieldName="apiKey"
-        inputType="password"
-        placeholder="sk-...（本地代理可留空）"
-        value={ext.apiKey}
-        onCommit={(apiKey) => onEmitExtSettings({ apiKey })}
-        note={BILLING_HINT}
-      />
+          <TextFieldRow
+            title="模型名称（Model）"
+            fieldName="model"
+            inputType="text"
+            placeholder="deepseek-flash"
+            value={ext.model}
+            onCommit={(model) => onEmitExtSettings({ model: model || 'deepseek-flash' })}
+          />
+
+          <TextFieldRow
+            title="API Key（写入全局设置时自动混淆存储）"
+            fieldName="apiKey"
+            inputType="password"
+            placeholder="sk-...（本地代理可留空）"
+            value={ext.apiKey}
+            onCommit={(apiKey) => onEmitExtSettings({ apiKey })}
+            note={BILLING_HINT}
+          />
+        </>
+      )}
 
       <ChoiceRow<'manual' | 'auto_prefetch' | 'auto_play'>
         title="导演触发模式"

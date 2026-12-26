@@ -51,9 +51,12 @@ export interface SettingsStore {
   readonly dataArchiveHint: Signal<string>;
   readonly cacheHint: Signal<string>;
   readonly cacheClearing: Signal<boolean>;
+  /** 每次打开/切回 AI 导演 Tab 或手动刷新时递增，驱动预设列表与状态重读。 */
+  readonly presetListRevision: Signal<number>;
   setRenderHook(fn: (() => void) | null): void;
   flush(): void;
   openTab(tab: SettingsTabId | LegacySettingsTabId | string): void;
+  refreshPresetList(): void;
   setPreferences(prefs: SkinPreferences): void;
   setExtensionSettings(next: SkinExtensionSettings): void;
   setPortraitOverrides(next: SkinPortraitOverrides): void;
@@ -116,6 +119,7 @@ export function createSettingsStore(init: SettingsStoreInit = {}): SettingsStore
   const dataArchiveHint = signal<string>('');
   const cacheHint = signal<string>('');
   const cacheClearing = signal<boolean>(false);
+  const presetListRevision = signal(0);
 
   let renderHook: (() => void) | null = null;
 
@@ -140,12 +144,21 @@ export function createSettingsStore(init: SettingsStoreInit = {}): SettingsStore
     dataArchiveHint,
     cacheHint,
     cacheClearing,
+    presetListRevision,
     setRenderHook(fn) {
       renderHook = fn;
     },
     flush,
     openTab(tab) {
-      activeTab.value = normalizeSettingsTab(tab);
+      const normalized = normalizeSettingsTab(tab);
+      activeTab.value = normalized;
+      if (normalized === 'director') {
+        presetListRevision.value += 1;
+      }
+      flush();
+    },
+    refreshPresetList() {
+      presetListRevision.value += 1;
       flush();
     },
     setPreferences(prefs) {
